@@ -107,5 +107,7 @@ libayatana-appindicator) the app runs too, for trying it; Linux isn't one of its
 ## A new version of the app
 
 Raise `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json` together, add a line to
-`CHANGELOG.md`, build both installers and hand them out. The app itself doesn't update the shell (MISTER PLIS's code
+`CHANGELOG.md`, build both installers and put them on a new release on GitHub: **Releases → Draft a new release**, a
+new tag `v<version>` on `stable` (once `stable` has the version), the version's CHANGELOG lines as its notes, and both
+installers attached (GitHub turns the spaces in their names into dots). docs/INSTALLING.md sends people there. The app itself doesn't update the shell (MISTER PLIS's code
 updates by itself); a new shell is needed only for a change here, or a newer Python (`scripts/fetch-python.*`).

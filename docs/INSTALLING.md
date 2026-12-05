@@ -1,6 +1,7 @@
 # Installing MISTER PLIS on your computer
 
-*For everyone in the lab. Ask whoever runs the lab's MISTER PLIS server for the installer, the server's address, and
+*For everyone in the lab. The installers are on the app's [Releases page](https://github.com/michalby/mister-plis-client/releases/latest)
+(under **Assets**). Ask whoever runs the lab's MISTER PLIS server for the server's address and
 your account (your name and password on the server). Without a lab server, MISTER PLIS can run on its own: see
 "The first start".*
 
