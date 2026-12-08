@@ -1,7 +1,7 @@
 {
   "name": "mister-plis-client",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "MISTER PLIS on your own computer, with your lab's server or on its own",
   "license": "GPL-3.0-or-later",
   "scripts": {

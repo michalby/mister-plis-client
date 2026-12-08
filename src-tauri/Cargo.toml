@@ -1,11 +1,11 @@
 [package]
 name = "mister-plis-client"
-version = "0.7.0"
+version = "0.8.0"
 description = "MISTER PLIS on your own computer, synced with your lab's server"
 authors = ["MISTER PLIS"]
 license = "GPL-3.0-or-later"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.90"
 
 [lib]
 name = "mister_plis_client_lib"
@@ -28,6 +28,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 dirs = "5"
 rand = "0.8"
 log = "0.4"
+tauri-plugin-updater = "2"
 
 [profile.release]
 codegen-units = 1

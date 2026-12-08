@@ -1,5 +1,14 @@
 # What changed in the MISTER PLIS app
 
+## 0.8.0 — 2026-12-08
+
+- **The app updates itself:** once a day, and from *Check for updates…* (the icon's menu, or MISTER PLIS's Settings →
+  You → Updates), it looks for a new version of the app on GitHub, downloads it while MISTER PLIS keeps working, checks
+  that it was signed with the lab's release key, and asks before installing it (*Install and restart*). MISTER PLIS
+  stops for a moment and opens again; nothing on the computer is lost. When MISTER PLIS needs a newer app, the newer
+  app is offered at once instead of only asking for an installer. This begins once the releases are signed
+  (docs/BUILDING.md); the first version with the key is installed by hand.
+
 ## 0.7.0 — 2026-12-04
 
 - **Check for updates from MISTER PLIS's own Settings** (Settings → You → Updates, from MISTER PLIS 0.45.0), on its

@@ -42,6 +42,10 @@ computer reaches it.
 
 ## 3. Using it
 
+- **The app updates itself** (from version 0.8.0): when a new version of the app is out, it is downloaded in the
+  background and the app asks before installing it (*Install and restart*, or *Later*). MISTER PLIS stops for a
+  moment and opens again; nothing on the computer is lost.
+
 - **Everything works as on the server's pages.** The tools run on your computer, offline too.
 - **Tools that need the server** (e.g. Blender render) show *Waiting for the lab's server* until your computer reaches
   it; then they run there, and the results come back here by themselves.
@@ -67,8 +71,9 @@ computer reaches it.
 - **"Away from the lab's server"** (older versions: *"The lab's server can't be reached"*): your computer isn't on a network that reaches the server (the lab's network,
   or the VPN your lab uses). Nothing is lost: everything waits and is sent later.
 - **"This version of MISTER PLIS needs a newer MISTER PLIS app"**: the lab's server was updated past what your app
-  can run. Ask for the newest installer and install it over the old app; nothing is lost, and meanwhile the computer
-  keeps the version it had.
+  can run. From version 0.8.0 the app offers its own update right away (*Install and restart*); otherwise ask for the
+  newest installer and install it over the old app. Nothing is lost, and meanwhile the computer keeps the version it
+  had.
 - **MISTER PLIS doesn't start**: the icon's menu → **Show the log files**, and send `client-app.log`,
   `client-app-shell.log` and `client-install.log` to whoever runs the server (on its own, they are in
   `instance-standalone/logs/`).

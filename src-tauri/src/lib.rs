@@ -3,6 +3,7 @@
 //! (`role = "client"`, in `instance/`) or on its own (`role = "standalone"`, in `instance-standalone/`). MISTER PLIS
 //! itself syncs; this app only starts, stops and updates it. See README.md, and docs/CLIENT.md in mister-plis.
 
+mod appupdate;
 mod code;
 mod paths;
 mod proc;
@@ -33,9 +34,10 @@ const READY_FIRST: Duration = Duration::from_secs(180); // the first start of a 
 const READY: Duration = Duration::from_secs(90);
 
 /// Said when a version of MISTER PLIS doesn't support this app's SHELL_API (docs/CLIENT.md in mister-plis).
-const NEEDS_NEWER_APP: &str = "This version of MISTER PLIS needs a newer MISTER PLIS app. Ask whoever runs the lab's \
-server for the newest installer and install it over this one: nothing on this computer is lost. Until then this \
-computer keeps the version it had.";
+const NEEDS_NEWER_APP: &str = "This version of MISTER PLIS needs a newer MISTER PLIS app. Check for updates… in the \
+menu of the MISTER PLIS icon installs the newest app when there is one; or ask whoever runs the lab's server for the \
+newest installer and install it over this one. Nothing on this computer is lost. Until then this computer keeps the \
+version it had.";
 
 /// Said when the mode is standalone and the version's /api/version has no "standalone" among its `roles`.
 const NO_STANDALONE: &str = "This version of MISTER PLIS can't run on its own yet. Choose Beta, or wait for the next \
@@ -51,6 +53,8 @@ struct Shell {
     busy: Mutex<bool>,
     /// the version already offered without being asked (once each, not at every status check)
     offered: Mutex<Option<String>>,
+    /// the same for a new version of the app itself (appupdate.rs)
+    offered_app: Mutex<Option<String>>,
     /// The window's own setup page, as it opened: tauri://localhost on a built Mac app, Tauri's dev server under
     /// `tauri dev` (where tauri://localhost holds no pages)
     own_page: Option<tauri::Url>,
@@ -166,11 +170,12 @@ fn updates_info(app: AppHandle) -> serde_json::Value {
     json!({
         "app_version": env!("CARGO_PKG_VERSION"), "channel": st.channel, "mode": st.mode.clone().unwrap_or_else(|| "connected".into()),
         "current": st.current, "follows_server": st.follows_server().is_some(), "busy": *s.busy.lock().unwrap(),
+        "app_updates": appupdate::configured(&app),
     })
 }
 
 /// Check for updates from the MISTER PLIS pages: the same as the icon's menu (its dialogs say what was found, and ask
-/// before restarting). Returns at once.
+/// before restarting): a new app first, then MISTER PLIS's code. Returns at once.
 #[tauri::command]
 fn check_for_updates(app: AppHandle) {
     std::thread::spawn(move || check_updates(&app, false));
@@ -341,7 +346,18 @@ fn start_current(app: &AppHandle, st: &mut ShellState, just_switched: bool) -> R
     st.save(&s.paths)?;
     launch(app, &back, READY).map_err(|e2| format!("{}\n\n{}", e.text(), e2.text()))?;
     if too_new {
-        app.dialog().message(NEEDS_NEWER_APP).title("MISTER PLIS").kind(MessageDialogKind::Warning).show(|_| {});
+        if appupdate::configured(app) {
+            // a newer app may be out already: offered at once (once the start is over: it needs MISTER PLIS stopped)
+            let app2 = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                if !offer_app_update(&app2, false, true) {
+                    app2.dialog().message(NEEDS_NEWER_APP).title("MISTER PLIS").kind(MessageDialogKind::Warning).show(|_| {});
+                }
+            });
+        } else {
+            app.dialog().message(NEEDS_NEWER_APP).title("MISTER PLIS").kind(MessageDialogKind::Warning).show(|_| {});
+        }
     }
     Ok(())
 }
@@ -446,11 +462,14 @@ fn stop_app(app: &AppHandle, why: &str) -> bool {
 
 // ---- updates and channels (the menu) -------------------------------------------------------------------------------
 
-/// Bring the version this computer should run (`wanted`): it is downloaded and installed beside the running one while
-/// MISTER PLIS keeps working, then the person is asked to restart with it. `quiet`: started by the app itself (the
-/// daily check, or the lab's server running a new version), so nothing is said unless there is something new, and
-/// each version is offered once.
+/// First a new version of the app itself (`offer_app_update`), then the version of MISTER PLIS this computer should
+/// run (`wanted`): it is downloaded and installed beside the running one while MISTER PLIS keeps working, then the
+/// person is asked to restart with it. `quiet`: started by the app itself (the daily check, or the lab's server running
+/// a new version), so nothing is said unless there is something new, and each version is offered once.
 fn check_updates(app: &AppHandle, quiet: bool) {
+    if offer_app_update(app, quiet, false) {
+        return; // the app is being replaced, or the person chose to wait for a job: the code can wait too
+    }
     let s = shell(app);
     let say = |text: String| {
         if !quiet {
@@ -501,6 +520,73 @@ fn check_updates(app: &AppHandle, quiet: bool) {
             fail(&app2, &e);
         }
     });
+}
+
+/// A new version of the app itself, from GitHub (appupdate.rs): downloaded and checked while MISTER PLIS keeps working,
+/// then offered; on Install, MISTER PLIS stops (asking first when a job runs), the app is replaced and opens again.
+/// `quiet`: each version offered once, and nothing said when there is nothing new or GitHub can't be reached.
+/// `only_app`: called because MISTER PLIS needs a newer app, so "nothing new" is said by the caller. Returns true when
+/// the caller should stop there: the app is being replaced, or the person chose to wait for a job to finish.
+fn offer_app_update(app: &AppHandle, quiet: bool, only_app: bool) -> bool {
+    let s = shell(app);
+    let skip = if quiet { s.offered_app.lock().unwrap().clone() } else { None };
+    let ready = match appupdate::find(app, skip.as_deref()) {
+        Ok(Some(r)) => r,
+        Ok(None) => return false,
+        Err(e) => {
+            note(app, &e); // the check of MISTER PLIS's code goes on, and says so when GitHub can't be reached
+            return false;
+        }
+    };
+    *s.offered_app.lock().unwrap() = Some(ready.version().to_string());
+    note(app, &format!("The MISTER PLIS app {} is downloaded and checked", ready.version()));
+    let mut text = format!(
+        "A new version of the MISTER PLIS app is ready ({}; this computer has {}).",
+        ready.version(),
+        env!("CARGO_PKG_VERSION")
+    );
+    let notes = ready.notes();
+    if !notes.is_empty() {
+        text.push_str("\n\n");
+        text.push_str(&notes);
+    }
+    text.push_str("\n\nInstall it now? MISTER PLIS stops for a moment and opens again by itself. Nothing on this computer is lost.");
+    let ok = app
+        .dialog()
+        .message(text)
+        .title("MISTER PLIS")
+        .buttons(MessageDialogButtons::OkCancelCustom("Install and restart".into(), "Later".into()))
+        .blocking_show();
+    if !ok {
+        return only_app; // not now: offered again at the next start of the app
+    }
+    {
+        let mut busy = s.busy.lock().unwrap();
+        if *busy {
+            drop(busy);
+            app.dialog().message("MISTER PLIS is being installed or started; try again in a moment.").title("MISTER PLIS").blocking_show();
+            return true;
+        }
+        *busy = true; // nothing may start MISTER PLIS while the app is replaced
+    }
+    if !stop_app(app, "Update") {
+        *s.busy.lock().unwrap() = false;
+        return true;
+    }
+    note(app, &format!("Installing the MISTER PLIS app {}", ready.version()));
+    show_setup_page(app);
+    progress(app, "Installing the new version of the app…");
+    match ready.install() {
+        // Windows' installer has taken over and ended this process already; a Mac's app was replaced in place
+        Ok(()) => app.restart(),
+        Err(e) => {
+            *s.busy.lock().unwrap() = false;
+            note(app, &e);
+            app.dialog().message(format!("{e}\n\nThis computer keeps the app it has.")).title("MISTER PLIS").kind(MessageDialogKind::Warning).blocking_show();
+            boot(app.clone());
+            true
+        }
+    }
 }
 
 /// Back to the app's own setup page while MISTER PLIS restarts (the app's own pages: tauri://localhost, on Windows
@@ -802,12 +888,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![shell_info, choose_channel, boot, open_folder, updates_info, check_for_updates])
         .setup(move |app| {
             build_main(app.handle())?;
             let resources = app.path().resource_dir().unwrap_or_default();
             let own_page = app.get_webview_window("main").and_then(|w| w.url().ok());
-            app.manage(Shell { paths: paths.clone(), resources, running: Mutex::new(None), starting: Mutex::new(None), busy: Mutex::new(false), offered: Mutex::new(None), own_page });
+            app.manage(Shell { paths: paths.clone(), resources, running: Mutex::new(None), starting: Mutex::new(None), busy: Mutex::new(false), offered: Mutex::new(None), offered_app: Mutex::new(None), own_page });
             let handle = app.handle().clone();
             let menu = build_menu(&handle)?;
             TrayIconBuilder::with_id("main")

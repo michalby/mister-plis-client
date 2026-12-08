@@ -106,8 +106,46 @@ libayatana-appindicator) the app runs too, for trying it; Linux isn't one of its
 
 ## A new version of the app
 
-Raise `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json` together, add a line to
-`CHANGELOG.md`, build both installers and put them on a new release on GitHub: **Releases → Draft a new release**, a
-new tag `v<version>` on `stable` (once `stable` has the version), the version's CHANGELOG lines as its notes, and both
-installers attached (GitHub turns the spaces in their names into dots). docs/INSTALLING.md sends people there. The app itself doesn't update the shell (MISTER PLIS's code
-updates by itself); a new shell is needed only for a change here, or a newer Python (`scripts/fetch-python.*`).
+Raise `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json` together, add a section to
+`CHANGELOG.md` (`## <version> — <date>`: its lines become the release notes the app shows), build both installers and
+put them on a new release on GitHub: **Releases → Draft a new release**, a new tag `v<version>` on `stable` (once
+`stable` has the version), the version's CHANGELOG lines as its notes, and both installers attached, named
+`MISTER-PLIS_<version>_universal.dmg` and `MISTER-PLIS_<version>_x64-setup.exe`. Publish it as the latest release (not
+a pre-release): installed apps look only at the latest one. docs/INSTALLING.md sends people there.
+
+Then, **on each system after building there**, let the installed apps update themselves:
+
+```bash
+MISTER_PLIS_UPDATE_KEY=~/.tauri/mister-plis-client.key ./scripts/update-feed.sh mac
+```
+
+(`windows` on the Windows side, in Git Bash; it needs `gh` signed in and `jq`.) It signs the build, adds it to the
+release (`MISTER-PLIS_<version>_universal.app.tar.gz` for Macs; the Windows installer itself) with its `.sig`, and
+writes the release's `latest.json` from every build signed so far. `--dry-run` does it all here, in
+`build/update-v<version>/`, without GitHub.
+
+### How the app updates itself (from 0.8.0)
+
+Once a day (and from *Check for updates…* in the icon's menu, or Settings → You → Updates) the app reads
+`releases/latest/download/latest.json` (tauri.conf.json → `plugins.updater`), downloads the new app for its system
+while MISTER PLIS keeps working, and checks its signature against the public key in tauri.conf.json. Each signature
+also names its version (`requireSignedVersion`), so an older release can't be passed off as a newer one. Then it
+asks: on **Install and restart** MISTER PLIS stops (asking first while a job runs), the app is replaced — on a Mac in
+place, on Windows by the installer, without questions (`installMode: passive`) — and opens again. Python is copied
+out of the app into the client's own folder and the person's data is in `instance/`, so nothing else changes. The
+app's own update comes before MISTER PLIS's code; a MISTER PLIS that needs a newer app offers it at once.
+
+Until `pubkey` is set the app never looks for a new version of itself (only for MISTER PLIS's code, as before), so
+**an app built before the key was there has to be installed by hand once**.
+
+### The release key (once, by the owner)
+
+```bash
+cargo tauri signer generate -w ~/.tauri/mister-plis-client.key
+```
+
+(or `npx tauri signer generate …`). Give it a password. Keep the private key and its password off servers and out
+of this repository (a copy in a password manager): whoever has them can make every installed app install anything.
+Put the public key — the one line in `~/.tauri/mister-plis-client.key.pub` — into `src-tauri/tauri.conf.json`,
+`plugins.updater.pubkey`, and release that version. **Losing the key** means a new key in the next version, and every
+app installed before it updated by hand once. **If it leaks**, release at once with a new key and tell the labs.
