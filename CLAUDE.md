@@ -35,3 +35,9 @@ into `beta`.
 - **Checks before pushing:** `cd src-tauri && cargo check` and `cargo clippy`, and a real start
   (`npm run dev`) on at least one system. Versions of the app: `tauri.conf.json`, `Cargo.toml`, `package.json` and
   `CHANGELOG.md` together.
+- **Every release of the app is signed for its self-update** (from 0.8.0): after building and making the GitHub
+  release (`.dmg` and `-setup.exe`), run `scripts/update-feed.sh mac` and `… windows` on the Mac (docs/BUILDING.md,
+  "A new version of the app"), then publish as the latest release. Without it, installed apps never hear of the new
+  version. The key is the maintainer's (`~/.tauri/mister-plis-client.key` on their Mac, password in their Passwords
+  app): the maintainer runs the script and types the password; never ask for it, never copy the key elsewhere, and
+  never change `plugins.updater.pubkey` unless they ask (every installed app trusts only that key).

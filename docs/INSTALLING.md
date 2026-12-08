@@ -42,8 +42,8 @@ computer reaches it.
 
 ## 3. Using it
 
-- **The app updates itself** (from version 0.8.0): when a new version of the app is out, it is downloaded in the
-  background and the app asks before installing it (*Install and restart*, or *Later*). MISTER PLIS stops for a
+- **The app updates itself** (from version 0.8.0): when a new version of the app is out (it looks a minute after
+  it opens, then once a day), it is downloaded in the background and the app asks before installing it (*Install and restart*, or *Later*). MISTER PLIS stops for a
   moment and opens again; nothing on the computer is lost.
 
 - **Everything works as on the server's pages.** The tools run on your computer, offline too.

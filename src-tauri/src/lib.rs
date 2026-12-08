@@ -928,9 +928,11 @@ pub fn run() {
                 let _ = al.enable();
             }
             watch_status(handle.clone());
+            // a minute after the app opens (so a computer that runs it only now and then hears of new versions too),
+            // then once a day: a new app first, then MISTER PLIS's code; nothing is said unless there is something new
             let h2 = handle.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(6 * 3600));
+                std::thread::sleep(Duration::from_secs(60));
                 loop {
                     check_updates(&h2, true);
                     std::thread::sleep(Duration::from_secs(24 * 3600));

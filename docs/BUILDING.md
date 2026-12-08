@@ -126,7 +126,7 @@ writes the release's `latest.json` from every build signed so far. `--dry-run` d
 
 ### How the app updates itself (from 0.8.0)
 
-Once a day (and from *Check for updates…* in the icon's menu, or Settings → You → Updates) the app reads
+A minute after the app opens, then once a day (and from *Check for updates…* in the icon's menu, or Settings → You → Updates) the app reads
 `releases/latest/download/latest.json` (tauri.conf.json → `plugins.updater`), downloads the new app for its system
 while MISTER PLIS keeps working, and checks its signature against the public key in tauri.conf.json. Each signature
 also names its version (`requireSignedVersion`), so an older release can't be passed off as a newer one. Then it
