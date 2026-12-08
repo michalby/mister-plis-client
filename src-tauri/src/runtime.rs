@@ -35,12 +35,14 @@ pub fn ensure(paths: &Paths, resources: &Path, progress: &dyn Fn(&str)) -> Resul
     let want = fingerprint(&src);
     let dest = paths.runtime().join("python");
     if fs::read_to_string(paths.runtime().join(MARK)).ok().as_deref() == Some(want.as_str()) && dest.is_dir() {
+        unquarantine(&dest); // a copy made by 0.8.0 or older may still carry the mark
         return Ok(());
     }
     progress("Preparing Python…");
     let part = paths.runtime().join("python.partial");
     let _ = fs::remove_dir_all(&part);
     copy_dir(&src, &part).map_err(|e| format!("Couldn't copy Python: {e}"))?;
+    unquarantine(&part);
     // the app brings only bin/python3.12 (scripts/fetch-python.sh); bin/python3 is the name the app and the virtual
     // environments made before use
     #[cfg(unix)]
@@ -59,6 +61,24 @@ pub fn ensure(paths: &Paths, resources: &Path, progress: &dyn Fn(&str)) -> Resul
     let _ = fs::remove_dir_all(&old);
     fs::write(paths.runtime().join(MARK), want).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// On a Mac, take away the "downloaded from the internet" mark (com.apple.quarantine) that an app downloaded with a
+/// browser passes on to the files copied out of it. *Open Anyway* approves only the app itself: macOS kills a marked
+/// copy of Python the moment it runs (SIGKILL, nothing written), so no version of MISTER PLIS could be installed.
+fn unquarantine(dir: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("/usr/bin/xattr")
+            .args(["-dr", "com.apple.quarantine"])
+            .arg(dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = dir;
 }
 
 pub fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {

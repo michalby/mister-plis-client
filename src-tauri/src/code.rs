@@ -291,8 +291,30 @@ fn run_logged(cmd: &mut std::process::Command, log: &Path) -> Result<(), String>
         .status()
         .map_err(|e| format!("Couldn't start {:?}: {e}", cmd.get_program()))?;
     if status.success() {
-        Ok(())
-    } else {
-        Err(format!("A step of the install failed; see {}", log.display()))
+        return Ok(());
+    }
+    // a step killed by the system (a signal) writes nothing itself: say so in the log, so it isn't left empty
+    let why = exit_reason(&status);
+    if let Ok(mut f) = fs::OpenOptions::new().append(true).open(log) {
+        let _ = writeln!(f, "[MISTER PLIS app] {:?} {:?} {why}", cmd.get_program(), cmd.get_args().collect::<Vec<_>>());
+    }
+    Err(format!("A step of the install failed ({why}); see {}", log.display()))
+}
+
+fn exit_reason(status: &std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return if sig == 9 {
+                "killed by the system, signal 9".into()
+            } else {
+                format!("stopped by signal {sig}")
+            };
+        }
+    }
+    match status.code() {
+        Some(c) => format!("exit code {c}"),
+        None => "no exit code".into(),
     }
 }

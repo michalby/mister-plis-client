@@ -11,6 +11,10 @@
 - **New versions are looked for a minute after the app opens,** then once a day — of the app and of MISTER PLIS's
   code. Until now the first look came six hours after the start, so a computer that used the app for an hour at a
   time never heard of a new version unless asked.
+- **Fixed: on a Mac, MISTER PLIS couldn't be installed from a downloaded app** (*A step of the install failed*, with an
+  empty `client-install.log`). The Python the app copies into its folder kept macOS's "downloaded from the internet"
+  mark, and macOS killed it as soon as it ran; the mark is now taken away (also from a copy an older app made). When a
+  step of the install fails, the log now says how it ended.
 
 ## 0.7.0 — 2026-12-04
 
