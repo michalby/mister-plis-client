@@ -32,7 +32,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFENjM3QTcyQ0M5NjhERjMKUldUempaYk1jbnBqSGIxYndMdWZBWm54UmJ0VTh6TC94MUpJSklDNzZEVzdLU3BVOXE4Ly9FcWoK",
       "endpoints": ["https://github.com/michalby/mister-plis-client/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
