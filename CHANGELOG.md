@@ -1,5 +1,19 @@
 # What changed in the MISTER PLIS app
 
+## 0.8.1 — 2026-12-09
+
+- **A version that didn't start isn't tried again and again:** when a new version of MISTER PLIS doesn't start and
+  the app goes back to the one before, it now remembers this, instead of installing it again at every start of the app
+  and every daily check and waiting up to three minutes each time. It is tried again once the lab's server (or the
+  channel) moves on, or when you choose it with *Check for updates…*.
+- **Links to other websites open in your browser** instead of taking over the MISTER PLIS window with no way back.
+- **Ready for a newer Python in the app:** versions installed with the Python the app had before get their packages
+  installed again by themselves, instead of no longer starting (and leaving nothing to go back to).
+- **Quitting while MISTER PLIS is still starting** no longer starts the version before on the way out.
+- **Fewer rare failures:** a start whose port another program took at the same moment is tried again on another
+  port; a choice made elsewhere while the *Restart now?* question was open is no longer undone; a problem with the
+  app's own folder is said in a window instead of the app closing without a word.
+
 ## 0.8.0 — 2026-12-08
 
 - **The app updates itself:** a minute after it opens and then once a day, and from *Check for updates…* (the icon's menu, or MISTER PLIS's Settings →

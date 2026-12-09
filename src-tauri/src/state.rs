@@ -35,6 +35,11 @@ pub struct ShellState {
     pub too_new: Option<String>,
     #[serde(default)]
     pub too_new_for: Option<String>,
+    /// a commit that was installed but didn't start, so the app went back to the one before: not switched to again by
+    /// itself (at each start of the app, at each daily check) until the version wanted is another one. *Check for
+    /// updates…* still offers it, and it is forgotten once it starts.
+    #[serde(default)]
+    pub failed: Option<String>,
 }
 
 pub const CHANNELS: [&str; 2] = ["stable", "beta"];
@@ -62,6 +67,16 @@ impl ShellState {
         self.too_new.as_deref() == Some(commit) && self.too_new_for.as_deref() == Some(env!("CARGO_PKG_VERSION"))
     }
 
+    /// Whether `target` is the version that didn't start before. A failure is remembered only for the version wanted
+    /// then: once another one is wanted it is forgotten (the caller saves).
+    pub fn failed_before(&mut self, target: &str) -> bool {
+        if self.failed.as_deref() == Some(target) {
+            return true;
+        }
+        self.failed = None;
+        false
+    }
+
     pub fn load(paths: &Paths) -> Self {
         std::fs::read_to_string(paths.shell_json())
             .ok()
@@ -74,5 +89,30 @@ impl ShellState {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, paths.shell_json()).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn failed_commit_is_skipped_until_another_is_wanted() {
+        let mut st = ShellState { failed: Some(A.into()), ..Default::default() };
+        assert!(st.failed_before(A));
+        assert!(st.failed_before(A)); // still remembered: every start and every check skips it
+        assert!(!st.failed_before(B)); // the server or the channel moved on
+        assert_eq!(st.failed, None);
+        assert!(!st.failed_before(A)); // forgotten: tried again
+    }
+
+    #[test]
+    fn old_state_files_load() {
+        let st: ShellState = serde_json::from_str(r#"{"channel": "beta", "current": null, "previous": null}"#).unwrap();
+        assert_eq!(st.failed, None);
+        assert_eq!(st.channel.as_deref(), Some("beta"));
     }
 }

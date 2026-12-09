@@ -113,13 +113,20 @@ put them on a new release on GitHub: **Releases → Draft a new release**, a new
 `MISTER-PLIS_<version>_universal.dmg` and `MISTER-PLIS_<version>_x64-setup.exe`. Publish it as the latest release (not
 a pre-release): installed apps look only at the latest one. docs/INSTALLING.md sends people there.
 
-Then, **on each system after building there**, let the installed apps update themselves:
+Then let the installed apps update themselves. **Both are signed on the Mac** (the release key never leaves it): first
+copy the Windows installer from the Windows computer to the same place on the Mac,
+`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MISTER PLIS_<version>_x64-setup.exe` (or under
+`x86_64-pc-windows-gnu/` when it was built on Linux), then:
 
 ```bash
 MISTER_PLIS_UPDATE_KEY=~/.tauri/mister-plis-client.key ./scripts/update-feed.sh mac
 ```
 
-(`windows` on the Windows side, in Git Bash; it needs `gh` signed in and `jq`.) It signs the build, adds it to the
+```bash
+MISTER_PLIS_UPDATE_KEY=~/.tauri/mister-plis-client.key ./scripts/update-feed.sh windows
+```
+
+(It needs `gh` signed in and `jq`.) Each run signs one build, adds it to the
 release (`MISTER-PLIS_<version>_universal.app.tar.gz` for Macs; the Windows installer itself) with its `.sig`, and
 writes the release's `latest.json` from every build signed so far. `--dry-run` does it all here, in
 `build/update-v<version>/`, without GitHub.

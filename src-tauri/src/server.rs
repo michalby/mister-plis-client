@@ -5,6 +5,7 @@
 use std::fs;
 use std::net::TcpListener;
 use std::process::{Child, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use rand::Rng;
@@ -18,6 +19,8 @@ pub const SHELL_API: u32 = 1;
 pub struct Running {
     pub child: Child,
     pub link: Link,
+    /// where client-app.log ended when it was started: what it wrote since
+    log_from: u64,
 }
 
 /// How to reach the MISTER PLIS that runs: its port and launch secret. A copy is taken to ask it something, so that
@@ -45,9 +48,11 @@ impl Running {
     }
 }
 
+/// A port free now. It is let go before MISTER PLIS takes it, so another program may take it first: then MISTER PLIS
+/// stops at once (`port_taken`) and the caller starts it once more, on another port.
 fn free_port() -> Result<u16, String> {
-    let l = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    Ok(l.local_addr().map_err(|e| e.to_string())?.port())
+    let port = || -> std::io::Result<u16> { TcpListener::bind("127.0.0.1:0")?.local_addr().map(|a| a.port()) };
+    port().or_else(|_| port()).map_err(|e| format!("No free port for MISTER PLIS: {e}"))
 }
 
 /// MISTER PLIS's config.toml in the mode's instance folder, written once: connected, the rest comes from the lab's
@@ -77,6 +82,7 @@ pub fn start(paths: &Paths, commit: &str) -> Result<Running, String> {
         .collect();
     let log = paths.logs().join("client-app.log");
     let out = fs::OpenOptions::new().create(true).append(true).open(&log).map_err(|e| e.to_string())?;
+    let log_from = out.metadata().map(|m| m.len()).unwrap_or(0);
     let err = out.try_clone().map_err(|e| e.to_string())?;
     let mut cmd = command(&paths.venv_python(commit));
     if let Some(date) = crate::code::commit_date(paths, commit) {
@@ -99,31 +105,21 @@ pub fn start(paths: &Paths, commit: &str) -> Result<Running, String> {
         .stderr(Stdio::from(err))
         .spawn()
         .map_err(|e| format!("MISTER PLIS couldn't start: {e}"))?;
-    Ok(Running { child, link: Link { port, secret } })
+    Ok(Running { child, link: Link { port, secret }, log_from })
 }
 
-/// Stop MISTER PLIS at once, without letting it finish. On Windows the venv's `python.exe` is a launcher that runs the
-/// real Python as a child of its own: killing the launcher alone leaves MISTER PLIS running unseen, on the same
-/// folder, beside the next one the app starts. So there the whole tree goes (taskkill /T, part of Windows).
+/// Stop MISTER PLIS at once, without letting it finish (kill_pid: on Windows its whole tree).
 pub fn kill(r: &mut Running) {
-    #[cfg(windows)]
-    {
-        let system = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
-        let _ = command(&system.join("System32").join("taskkill.exe"))
-            .args(["/T", "/F", "/PID"])
-            .arg(r.child.id().to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    kill_pid(r.child.id());
     let _ = r.child.kill();
     let _ = r.child.wait();
 }
 
-/// Stop a MISTER PLIS that is still starting, known only by its process id: the app quits before it answered, and an
-/// older MISTER PLIS doesn't always stop by itself when the app is gone (MISTER_PLIS_SHELL_PID), so it would go on
-/// unseen, on the same folder, beside the next one the app starts.
+/// Stop a MISTER PLIS at once, known only by its process id (also when the app quits before it answered: an older
+/// MISTER PLIS doesn't always stop by itself when the app is gone, MISTER_PLIS_SHELL_PID, so it would go on unseen, on
+/// the same folder, beside the next one the app starts). On Windows the venv's `python.exe` is a launcher that runs the
+/// real Python as a child of its own: killing the launcher alone leaves MISTER PLIS running, so there the whole tree
+/// goes (taskkill /T, part of Windows).
 pub fn kill_pid(pid: u32) {
     #[cfg(windows)]
     let mut c = {
@@ -141,12 +137,18 @@ pub fn kill_pid(pid: u32) {
     let _ = c.arg(pid.to_string()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
-fn client() -> reqwest::blocking::Client {
-    reqwest::blocking::Client::builder()
+/// One HTTP client for every request to MISTER PLIS (made once: each holds its own connection pool and thread).
+fn client() -> Result<&'static reqwest::blocking::Client, String> {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c);
+    }
+    let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .no_proxy()
         .build()
-        .expect("an HTTP client")
+        .map_err(|e| format!("No HTTP client: {e}"))?;
+    Ok(CLIENT.get_or_init(|| c))
 }
 
 /// Whether the MISTER PLIS that answered `/api/version` can be run by this app: its `shell_api` (the shell APIs its
@@ -170,7 +172,7 @@ pub fn supports_standalone(version: &Value) -> bool {
 /// Wait until MISTER PLIS answers (or has stopped: then the end of its log says why); its `/api/version`.
 pub fn wait_ready(r: &mut Running, paths: &Paths, timeout: Duration) -> Result<Value, String> {
     let start = Instant::now();
-    let c = client();
+    let c = client()?;
     while start.elapsed() < timeout {
         if let Ok(Some(status)) = r.child.try_wait() {
             return Err(format!("MISTER PLIS stopped ({status}).\n\n{}", log_tail(paths, 25)));
@@ -185,6 +187,26 @@ pub fn wait_ready(r: &mut Running, paths: &Paths, timeout: Duration) -> Result<V
     Err(format!("MISTER PLIS didn't answer within {} s.\n\n{}", timeout.as_secs(), log_tail(paths, 25)))
 }
 
+/// Whether a MISTER PLIS that stopped at once did so because another program took its port meanwhile (free_port).
+pub fn port_taken(r: &Running, paths: &Paths) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut since = String::new();
+    if let Ok(mut f) = fs::File::open(paths.logs().join("client-app.log")) {
+        if f.seek(SeekFrom::Start(r.log_from)).is_ok() {
+            let _ = f.take(256 * 1024).read_to_string(&mut since);
+        }
+    }
+    says_port_taken(&since)
+}
+
+/// uvicorn's words when the address is in use: errno 48 (Mac), 98 (Linux), 10048 (Windows).
+fn says_port_taken(log: &str) -> bool {
+    let log = log.to_lowercase();
+    ["address already in use", "errno 48", "errno 98", "errno 10048", "only one usage of each socket address"]
+        .iter()
+        .any(|w| log.contains(w))
+}
+
 pub fn log_tail(paths: &Paths, lines: usize) -> String {
     let text = fs::read_to_string(paths.logs().join("client-app.log")).unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();
@@ -193,7 +215,7 @@ pub fn log_tail(paths: &Paths, lines: usize) -> String {
 
 /// Ask MISTER PLIS something (`/api/client/…`) as the app itself.
 pub fn api(r: &Link, method: &str, path: &str, body: Option<Value>) -> Result<Value, (u16, String)> {
-    let c = client();
+    let c = client().map_err(|e| (0, e))?;
     let url = format!("{}{}", r.base(), path);
     let req = match method {
         "POST" => c.post(url).json(&body.unwrap_or(Value::Object(Default::default()))),
@@ -236,6 +258,13 @@ mod tests {
         assert!(supports_this_app(&json!({"shell_api": [1, 2]})));
         assert!(!supports_this_app(&json!({"shell_api": [2]})));
         assert!(supports_this_app(&Value::Null));
+    }
+
+    #[test]
+    fn port_taken_by_another_program() {
+        assert!(says_port_taken("ERROR:    [Errno 48] error while attempting to bind on address ('127.0.0.1', 5000): address already in use"));
+        assert!(says_port_taken("[Errno 10048] error while attempting to bind on address"));
+        assert!(!says_port_taken("ModuleNotFoundError: No module named 'fastapi'"));
     }
 
     #[test]

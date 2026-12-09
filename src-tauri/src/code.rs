@@ -99,12 +99,39 @@ pub fn commit_date(paths: &Paths, commit: &str) -> Option<String> {
     fs::read_to_string(paths.version(commit).join(COMMIT_DATE)).ok().map(|d| d.trim().to_string()).filter(|d| !d.is_empty())
 }
 
+/// A version ready to run: installed to the end, with an environment made from the Python this app has now.
 pub fn is_installed(paths: &Paths, commit: &str) -> bool {
-    paths.version(commit).join(INSTALLED).is_file() && paths.venv_python(commit).is_file()
+    paths.version(commit).join(INSTALLED).is_file() && paths.venv_python(commit).is_file() && fits_runtime(paths, commit)
+}
+
+/// Whether a version's environment was made from the app's Python as it is now: a new minor version (3.12 → 3.13)
+/// replaces `runtime/python` in place, and an environment made before keeps looking in lib/python3.12. When either
+/// version can't be read, it is taken to fit.
+fn fits_runtime(paths: &Paths, commit: &str) -> bool {
+    let Ok(cfg) = fs::read_to_string(paths.version(commit).join("venv").join("pyvenv.cfg")) else { return true };
+    match (venv_version(&cfg), crate::runtime::python_version(paths)) {
+        (Some(venv), Some(runtime)) => same_minor(&venv, &runtime),
+        _ => true,
+    }
+}
+
+/// The Python version an environment's pyvenv.cfg names (`version = 3.12.13`, or `version_info` in newer Pythons).
+fn venv_version(cfg: &str) -> Option<String> {
+    cfg.lines()
+        .filter_map(|l| l.split_once('='))
+        .find(|(k, _)| matches!(k.trim(), "version" | "version_info"))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// 3.12.13 and 3.12.4 fit (the same lib/python3.12); 3.12.x and 3.13.x don't.
+fn same_minor(a: &str, b: &str) -> bool {
+    let minor = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
+    minor(a) == minor(b)
 }
 
 /// Download and install one commit; does nothing when it is installed already. A folder left half-made by an
-/// interrupted install is made again.
+/// interrupted install is made again; a version installed with an older Python gets only its environment made again.
 pub fn install(paths: &Paths, commit: &str, progress: &dyn Fn(&str)) -> Result<(), String> {
     if !is_commit(commit) {
         return Err("Not a commit.".into());
@@ -113,20 +140,27 @@ pub fn install(paths: &Paths, commit: &str, progress: &dyn Fn(&str)) -> Result<(
         return Ok(());
     }
     let dir = paths.version(commit);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::create_dir_all(paths.downloads()).map_err(|e| e.to_string())?;
+    if dir.join(INSTALLED).is_file() && dir.join("code").join("mister_plis").join("__init__.py").is_file() {
+        // the code is here, but its environment was made from another Python (the app brought a new one)
+        progress("The app's Python is new: preparing this version's environment again…");
+        let _ = fs::remove_file(dir.join(INSTALLED));
+        let _ = fs::remove_dir_all(dir.join("venv"));
+    } else {
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(paths.downloads()).map_err(|e| e.to_string())?;
 
-    progress("Downloading MISTER PLIS…");
-    let zip_path = paths.downloads().join(format!("{commit}.zip"));
-    download(&format!("https://codeload.github.com/{}/zip/{commit}", repo()), &zip_path)?;
-    progress("Unpacking…");
-    unzip_top(&zip_path, &dir.join("code"))?;
-    let _ = fs::remove_file(&zip_path);
-    if !dir.join("code").join("mister_plis").join("__init__.py").is_file() {
-        return Err("The download isn't MISTER PLIS's code.".into());
+        progress("Downloading MISTER PLIS…");
+        let zip_path = paths.downloads().join(format!("{commit}.zip"));
+        download(&format!("https://codeload.github.com/{}/zip/{commit}", repo()), &zip_path)?;
+        progress("Unpacking…");
+        unzip_top(&zip_path, &dir.join("code"))?;
+        let _ = fs::remove_file(&zip_path);
+        if !dir.join("code").join("mister_plis").join("__init__.py").is_file() {
+            return Err("The download isn't MISTER PLIS's code.".into());
+        }
+        remember_date(paths, commit); // GitHub was just reached: its date for MISTER PLIS's version footer
     }
-    remember_date(paths, commit); // GitHub was just reached: its date for MISTER PLIS's version footer
 
     progress("Preparing its Python environment…");
     let log = paths.logs().join("client-install.log");
@@ -155,7 +189,7 @@ pub fn install(paths: &Paths, commit: &str, progress: &dyn Fn(&str)) -> Result<(
 /// from the Python this app now has. Its environment can be taken over instead of installed again.
 fn same_packages(paths: &Paths, commit: &str, lock: &Path) -> Option<std::path::PathBuf> {
     let want = fs::read(lock).ok()?;
-    let python = runtime_version(paths)?;
+    let python = crate::runtime::python_version(paths)?;
     for e in fs::read_dir(paths.versions()).ok()?.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         if name == commit || !is_commit(&name) || !is_installed(paths, &name) {
@@ -164,7 +198,7 @@ fn same_packages(paths: &Paths, commit: &str, lock: &Path) -> Option<std::path::
         let v = paths.version(&name);
         let same_lock = fs::read(v.join("code").join("requirements.lock")).ok().as_deref() == Some(&want[..]);
         let cfg = fs::read_to_string(v.join("venv").join("pyvenv.cfg")).unwrap_or_default();
-        let same_python = cfg.lines().any(|l| l.split_once('=').is_some_and(|(k, val)| k.trim() == "version" && val.trim() == python));
+        let same_python = venv_version(&cfg).as_deref() == Some(python.as_str());
         if same_lock && same_python {
             return Some(v.join("venv"));
         }
@@ -172,38 +206,21 @@ fn same_packages(paths: &Paths, commit: &str, lock: &Path) -> Option<std::path::
     None
 }
 
-/// The version of the app's Python (as a virtual environment records it: 3.12.13).
-fn runtime_version(paths: &Paths) -> Option<String> {
-    let out = command(&paths.runtime_python())
-        .args(["-c", "import platform; print(platform.python_version())"])
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !v.is_empty()).then_some(v)
+/// Take over an environment without taking the room twice (runtime::copy_tree: clones on a Mac, hard links elsewhere);
+/// nothing writes into a package's files once installed, so sharing them is safe. Of its bin/ (Scripts/ on Windows)
+/// only Python itself comes along: the scripts there (pip, uvicorn, activate) name the old version's folder, which is
+/// gone once it is pruned, and nothing uses them (everything runs as `python -m`).
+fn share_venv(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::runtime::copy_tree(from, to, true, &keep_in_venv)
 }
 
-/// Copy an environment without taking the room twice: on a Mac each file is a clone (APFS copy-on-write, which
-/// std::fs::copy makes there); elsewhere a hard link, or a copy where links can't be made. Links (bin/python → the
-/// app's Python) stay links. Nothing writes into a package's files once installed, so sharing them is safe.
-fn share_venv(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let (src, dest) = (entry.path(), to.join(entry.file_name()));
-        if kind.is_symlink() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(fs::read_link(&src)?, &dest)?;
-            #[cfg(not(unix))]
-            fs::copy(&src, &dest).map(|_| ())?;
-        } else if kind.is_dir() {
-            share_venv(&src, &dest)?;
-        } else if cfg!(target_os = "macos") || fs::hard_link(&src, &dest).is_err() {
-            fs::copy(&src, &dest)?;
-        }
+fn keep_in_venv(rel: &Path) -> bool {
+    let mut parts = rel.components();
+    let top = parts.next().map(|c| c.as_os_str().to_string_lossy().to_string()).unwrap_or_default();
+    match parts.next() {
+        Some(name) if top == "bin" || top == "Scripts" => name.as_os_str().to_string_lossy().starts_with("python"),
+        _ => true,
     }
-    Ok(())
 }
 
 /// Whether an environment starts and has MISTER PLIS's main packages.
@@ -316,5 +333,38 @@ fn exit_reason(status: &std::process::ExitStatus) -> String {
     match status.code() {
         Some(c) => format!("exit code {c}"),
         None => "no exit code".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn python_version_of_an_environment() {
+        let cfg = "home = /x/runtime/python/bin\ninclude-system-site-packages = false\nversion = 3.12.13\nexecutable = /x\n";
+        assert_eq!(venv_version(cfg).as_deref(), Some("3.12.13"));
+        assert_eq!(venv_version("version_info = 3.13.1\n").as_deref(), Some("3.13.1"));
+        assert_eq!(venv_version("home = /x\n"), None);
+    }
+
+    #[test]
+    fn new_minor_python_needs_a_new_environment() {
+        assert!(same_minor("3.12.13", "3.12.4"));
+        assert!(!same_minor("3.12.13", "3.13.0"));
+        assert!(!same_minor("3.9.1", "3.12.1"));
+    }
+
+    #[test]
+    fn shared_environment_leaves_out_scripts() {
+        assert!(keep_in_venv(Path::new("bin")));
+        assert!(keep_in_venv(Path::new("bin/python")));
+        assert!(keep_in_venv(Path::new("bin/python3.12")));
+        assert!(!keep_in_venv(Path::new("bin/pip")));
+        assert!(!keep_in_venv(Path::new("bin/activate")));
+        assert!(keep_in_venv(Path::new("Scripts/python.exe")));
+        assert!(!keep_in_venv(Path::new("Scripts/uvicorn.exe")));
+        assert!(keep_in_venv(Path::new("lib/python3.12/site-packages/fastapi/__init__.py")));
+        assert!(keep_in_venv(Path::new("pyvenv.cfg")));
     }
 }

@@ -2,7 +2,8 @@
 # Let installed apps update themselves to this version (docs/BUILDING.md: "A new version of the app"): sign this
 # computer's build with the release key, add it to the version's GitHub release, and write the release's latest.json from every build signed so
 # far. The app (appupdate.rs) reads latest.json from the newest release, checks the signature against the public key in
-# tauri.conf.json, and installs. Run it once on each system after building there (Mac, then Windows, in any order).
+# tauri.conf.json, and installs. Run both on the Mac, where the key is (it never leaves it), in any order: the Windows
+# installer is copied from the Windows computer to the path below (src-tauri/target/<target>/release/bundle/nsis/) first.
 #
 #   MISTER_PLIS_UPDATE_KEY=~/.tauri/mister-plis-client.key ./scripts/update-feed.sh mac
 #   MISTER_PLIS_UPDATE_KEY=~/.tauri/mister-plis-client.key ./scripts/update-feed.sh windows
