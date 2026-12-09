@@ -232,6 +232,7 @@ pub fn api(r: &Link, method: &str, path: &str, body: Option<Value>) -> Result<Va
 }
 
 /// Stop MISTER PLIS: it finishes writing first. Returns Err when a job still runs and `force` is false.
+#[allow(clippy::result_large_err)] // Running is handed back to keep it; larger on Windows (its job object)
 pub fn stop(mut r: Running, force: bool) -> Result<(), (Running, String)> {
     if let Err((409, msg)) = api(&r.link, "POST", "/api/client/quit", Some(serde_json::json!({ "force": force }))) {
         return Err((r, msg));
