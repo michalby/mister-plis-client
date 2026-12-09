@@ -165,19 +165,29 @@ fn show_main(app: &AppHandle) {
 /// or CSV file (a download) never appeared.
 fn build_main(app: &AppHandle) -> tauri::Result<()> {
     let conf = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or(tauri::Error::WindowNotFound)?;
+    with_page_handlers(WebviewWindowBuilder::from_config(app, &conf)?, app).build()?;
+    Ok(())
+}
+
+/// What every window showing MISTER PLIS does (the main one, and one opened for a PDF or a printout): open new windows,
+/// send addresses elsewhere to the computer's browser, and save downloads.
+fn with_page_handlers<'a>(
+    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+    app: &AppHandle,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let opener = app.clone();
     let browser = app.clone();
     let revealer = app.clone();
     let saving: std::sync::Arc<Mutex<Option<PathBuf>>> = Default::default();
-    WebviewWindowBuilder::from_config(app, &conf)?
+    builder
         // MISTER PLIS's own pages (a PDF, a printout) open in a window of their own, as a new tab would in a browser;
         // an address elsewhere (GitHub, a producer's page) opens in the computer's browser
-        .on_new_window(move |url, _| {
+        .on_new_window(move |url, features| {
             if is_outside(&url) {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
                 NewWindowResponse::Deny
             } else {
-                NewWindowResponse::Allow
+                open_page_window(&opener, &url, features)
             }
         })
         // the same for a plain link elsewhere: it would take the window over, with no way back to MISTER PLIS
@@ -205,8 +215,31 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
             }
             true
         })
-        .build()?;
-    Ok(())
+}
+
+/// A window for a page MISTER PLIS opens as a new tab (a PDF, a printout). On a Mac it is made here, on the opener's
+/// settings (its cookies, so the page is let in), rather than as the webview's own bare window: this one has a title,
+/// the same handlers as the main window, and closes for good.
+fn open_page_window(app: &AppHandle, url: &Url, features: tauri::webview::NewWindowFeatures) -> NewWindowResponse<Wry> {
+    if cfg!(not(target_os = "macos")) {
+        return NewWindowResponse::Allow; // Windows' webview opens one of its own
+    }
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    let label = format!("page-{}", NEXT.fetch_add(1, Ordering::SeqCst));
+    let builder = WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External(url.clone()));
+    let built = with_page_handlers(builder, app)
+        .title("MISTER PLIS")
+        .inner_size(900.0, 1000.0)
+        .min_inner_size(400.0, 300.0)
+        .window_features(features)
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(if title.trim().is_empty() { "MISTER PLIS" } else { &title });
+        })
+        .build();
+    match built {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(_) => NewWindowResponse::Deny,
+    }
 }
 
 /// An address that isn't MISTER PLIS on this computer (127.0.0.1), the app's own setup page (tauri://localhost, on
@@ -528,7 +561,10 @@ pub fn run() {
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
-        .plugin(tauri_plugin_opener::init())
+        // its own script would take every click on a link with target="_blank" (every PDF button) and ask the app to
+        // open it in the computer's browser, which MISTER PLIS's pages (on 127.0.0.1) aren't let ask: nothing happened.
+        // Without it the window's on_new_window decides (build_main).
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -611,7 +647,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             // closing the window keeps MISTER PLIS (and its sync) running; Quit is in the menu
+            // (a window opened for a PDF or a printout just closes)
             if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 let _ = window.hide();
                 api.prevent_close();
             }

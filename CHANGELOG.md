@@ -2,6 +2,10 @@
 
 ## 0.8.1 — 2026-12-09
 
+- **Fixed: PDF buttons did nothing** (a note's *PDF*, in the notebook and in the panel on the right, a result's PDF,
+  and every other link that opens in a new tab). A part of the app took those clicks to open them in your browser, and
+  wasn't allowed to: now they open, as before, in a window of their own (on a Mac with the page's title; closing it
+  closes it for good).
 - **A version that didn't start isn't tried again and again:** when a new version of MISTER PLIS doesn't start and
   the app goes back to the one before, it now remembers this, instead of installing it again at every start of the app
   and every daily check and waiting up to three minutes each time. It is tried again once the lab's server (or the
