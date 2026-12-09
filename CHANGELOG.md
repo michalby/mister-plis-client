@@ -14,6 +14,9 @@
 - **Ready for a newer Python in the app:** versions installed with the Python the app had before get their packages
   installed again by themselves, instead of no longer starting (and leaving nothing to go back to).
 - **Quitting while MISTER PLIS is still starting** no longer starts the version before on the way out.
+- **On a Mac, the app says why it asks for the local network:** the question macOS shows before the app looks for the
+  lab's server now gives the reason. Answered *Don't Allow*, the server isn't found by itself (its address can still
+  be typed); it can be turned on in System Settings → Privacy & Security → Local Network.
 - **Fewer rare failures:** a start whose port another program took at the same moment is tried again on another
   port; a choice made elsewhere while the *Restart now?* question was open is no longer undone; a problem with the
   app's own folder is said in a window instead of the app closing without a word.

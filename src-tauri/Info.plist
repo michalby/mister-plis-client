@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by Tauri into the app's own Info.plist. macOS asks before an app looks on the local network (Bonjour);
+     this is the reason shown in that question, and the service it looks for (mister_plis/discovery.py in mister-plis). -->
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MISTER PLIS looks for your lab's MISTER PLIS server on the local network, so that it can connect and sync your jobs.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mister-plis._tcp</string>
+	</array>
+</dict>
+</plist>
