@@ -1,5 +1,13 @@
 # What changed in the MISTER PLIS app
 
+## 0.8.2 — 2026-12-10
+
+- **The app keeps following the lab's server after a failed download:** when getting the server's version of MISTER
+  PLIS failed for an ordinary reason (the network dropped, a full disk), the app took the newest version of its
+  channel instead and stayed on it until the lab's server was updated. Now it keeps the version it has and tries the
+  server's again at the next check; only a version GitHub doesn't have is set aside.
+- **"Open the lab's server" no longer freezes the app** for up to half a minute while MISTER PLIS is busy or starting.
+
 ## 0.8.1 — 2026-12-09
 
 - **Fixed: PDF buttons did nothing** (a note's *PDF*, in the notebook and in the panel on the right, a result's PDF,

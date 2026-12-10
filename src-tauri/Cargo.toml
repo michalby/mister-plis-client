@@ -1,6 +1,6 @@
 [package]
 name = "mister-plis-client"
-version = "0.8.1"
+version = "0.8.2"
 description = "MISTER PLIS on your own computer, synced with your lab's server"
 authors = ["MISTER PLIS"]
 license = "GPL-3.0-or-later"

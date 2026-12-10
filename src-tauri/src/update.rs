@@ -34,12 +34,14 @@ pub fn wanted(st: &mut ShellState, channel: &str) -> Result<String, String> {
 }
 
 /// Install `target`. Ok(false): it is the lab's server's version and GitHub doesn't have it (not pushed yet), so it is
-/// set aside (`unavailable`) and the channel is followed until the server changes: the caller looks again.
+/// set aside (`unavailable`) and the channel is followed until the server changes: the caller looks again. Any other
+/// failure (the network, the package index, a full disk) is an Err: the current version keeps running, and the next
+/// check tries the server's version again.
 fn install_or_set_aside(app: &AppHandle, st: &mut ShellState, target: &str, say: &dyn Fn(&str)) -> Result<bool, String> {
     let s = shell(app);
     match code::install(&s.paths, target, say) {
         Ok(()) => Ok(true),
-        Err(e) if st.follows_server().as_deref() == Some(target) => {
+        Err(e) if e.starts_with(code::NOT_ON_GITHUB) && st.follows_server().as_deref() == Some(target) => {
             st.unavailable = Some(target.to_string());
             st.save(&s.paths)?;
             let channel = st.channel.clone().unwrap_or_else(|| "stable".into());

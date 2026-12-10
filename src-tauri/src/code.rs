@@ -249,8 +249,15 @@ pub fn prune(paths: &Paths, keep: &[&str]) {
     }
 }
 
+/// The start of `install`'s error when GitHub hasn't this version's code (404): the only failure after which the
+/// lab's server's version is set aside (update.rs); any other (the network, a full disk) is tried again later.
+pub const NOT_ON_GITHUB: &str = "This version of MISTER PLIS isn't on GitHub";
+
 fn download(url: &str, dest: &Path) -> Result<(), String> {
     let mut r = http()?.get(url).send().map_err(|e| format!("The download failed: {e}"))?;
+    if r.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(format!("{NOT_ON_GITHUB} ({}).", r.status()));
+    }
     if !r.status().is_success() {
         return Err(format!("The download failed ({}).", r.status()));
     }

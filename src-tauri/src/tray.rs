@@ -66,18 +66,21 @@ pub fn on_menu(app: &AppHandle, id: &str) {
             });
         }
         "server" => {
-            let address = link(&app)
-                .and_then(|l| server::api(&l, "GET", "/api/client/status", None).ok())
-                .and_then(|v| v.get("server").and_then(|a| a.as_str()).map(String::from))
-                .filter(|a| !a.is_empty());
-            match address {
-                Some(a) => {
-                    let _ = app.opener().open_url(a, None::<&str>);
+            // asking MISTER PLIS may take a while (it is starting, or busy): not on the menu's (the UI's) thread
+            std::thread::spawn(move || {
+                let address = link(&app)
+                    .and_then(|l| server::api(&l, "GET", "/api/client/status", None).ok())
+                    .and_then(|v| v.get("server").and_then(|a| a.as_str()).map(String::from))
+                    .filter(|a| !a.is_empty());
+                match address {
+                    Some(a) => {
+                        let _ = app.opener().open_url(a, None::<&str>);
+                    }
+                    None => {
+                        dialog(&app, "This computer isn't connected to a lab server yet: MISTER PLIS → Lab server.").show(|_| {});
+                    }
                 }
-                None => {
-                    dialog(&app, "This computer isn't connected to a lab server yet: MISTER PLIS → Lab server.").show(|_| {});
-                }
-            }
+            });
         }
         "updates" => {
             std::thread::spawn(move || check_updates(&app, false));
